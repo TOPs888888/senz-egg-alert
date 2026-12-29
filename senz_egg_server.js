@@ -114,6 +114,10 @@ async function checkWebsite() {
                 const lastSent = lastAlertMap.get(pet) || 0;
                 if (now - lastSent > COOLDOWN_MS) {
                     console.log(`[Detected] ${pet}`);
+                    await sendTelegramAlert(
+                        `พบ ${pet} เกิดแล้ว!`,
+                        `ตรวจพบสัตว์เลี้ยง ${pet} บนหน้าเว็บ SenZ V2 Stocks รีบเข้าเกมด่วน!`
+                    );
                     lastAlertMap.set(pet, now);
                 }
             }
