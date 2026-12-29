@@ -3,6 +3,16 @@ const axios = require('axios');
 const cheerio = require('cheerio');
 const fs = require('fs');
 const path = require('path');
+
+// ==================== การตั้งค่าเซิร์ฟเวอร์ ====================
+const app = express();
+const PORT = process.env.PORT || 3000;
+const NTFY_TOPIC = process.env.NTFY_TOPIC || "senzeggtop888";
+const TARGET_URL = "https://senzv2.com/stocks";
+const CHECK_INTERVAL_MS = 10000; // เช็กทุกๆ 10 วินาที
+const CONFIG_FILE = path.join(__dirname, 'pets_config.json');
+// ============================================================
+
 // รายชื่อสัตว์เลี้ยงเกม Steal An Egg แบ่งตามระดับความหายาก + อีเวนต์ (ครบตามหน้าเว็บจริง 100%)
 const DEFAULT_PETS = {
     Divine: [
