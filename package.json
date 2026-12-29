@@ -1,0 +1,14 @@
+{
+  "name": "senz-steal-an-egg-alert",
+  "version": "1.0.0",
+  "description": "Steal An Egg real-time ntfy alert server with web toggle UI",
+  "main": "senz_egg_server.js",
+  "scripts": {
+    "start": "node senz_egg_server.js"
+  },
+  "dependencies": {
+    "axios": "^1.7.7",
+    "cheerio": "^1.0.0",
+    "express": "^4.21.0"
+  }
+}
