@@ -7,7 +7,8 @@ const path = require('path');
 // ==================== การตั้งค่าเซิร์ฟเวอร์ ====================
 const app = express();
 const PORT = process.env.PORT || 3000;
-const NTFY_TOPIC = process.env.NTFY_TOPIC || "senzeggtop888";
+const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || "";
+const TELEGRAM_CHAT_ID = process.env.TELEGRAM_CHAT_ID || "";
 const TARGET_URL = "https://senzv2.com/stocks";
 const CHECK_INTERVAL_MS = 30000; // เช็กทุก 30 วินาที
 const CONFIG_FILE = path.join(__dirname, 'config.json');
@@ -41,53 +42,55 @@ const DEFAULT_PETS = {
 
 // โหลดหรือสร้างค่าการเปิด-ปิดรายตัว
 let enabledPets = {};
+
 function loadConfig() {
     if (fs.existsSync(CONFIG_FILE)) {
         try {
-            enabledPets = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
+            const raw = fs.readFileSync(CONFIG_FILE, 'utf8');
+            enabledPets = JSON.parse(raw);
             return;
-        } catch (e) {
-            console.error("Failed to read config.json, resetting defaults");
+        } catch (err) {
+            console.error("[Config Load Error]", err.message);
         }
     }
     // ค่าเริ่มต้น: เปิดแจ้งเตือนทุกตัว
-    Object.values(DEFAULT_PETS).flat().forEach(pet => {
-        enabledPets[pet] = true;
-    });
+    for (const list of Object.values(DEFAULT_PETS)) {
+        for (const pet of list) {
+            enabledPets[pet] = true;
+        }
+    }
     saveConfig();
 }
 
 function saveConfig() {
     try {
         fs.writeFileSync(CONFIG_FILE, JSON.stringify(enabledPets, null, 2), 'utf8');
-    } catch (e) {
-        console.error("Failed to save config.json:", e.message);
+    } catch (err) {
+        console.error("[Config Save Error]", err.message);
     }
 }
 
 loadConfig();
 
-// ฟังก์ชันส่งแจ้งเตือนเข้า ntfy.sh (แก้ปัญหาภาษาไทยใน Header แล้ว)
-async function sendNtfyAlert(title, message, priority = "urgent") {
-    if (!NTFY_TOPIC || NTFY_TOPIC.includes("เปลี่ยนเป็นชื่อห้อง")) {
-        console.log("[Mock NTFY]", title, message);
-        return { ok: false, error: "ยังไม่ได้ตั้งค่า NTFY_TOPIC" };
+// ฟังก์ชันส่งแจ้งเตือนเข้า Telegram Bot (ไวสุด 1-2 วินาที ไม่ติด Error 429)
+async function sendTelegramAlert(title, message) {
+    if (!TELEGRAM_BOT_TOKEN || !TELEGRAM_CHAT_ID) {
+        console.log("[Mock Telegram]", title, message);
+        return { ok: false, error: "ยังไม่ได้ตั้งค่า TELEGRAM_BOT_TOKEN หรือ TELEGRAM_CHAT_ID ใน Render" };
     }
     try {
-        // บังคับใช้ภาษาอังกฤษล้วนใน HTTP Header Title เพื่อป้องกัน Node.js Error
-        const safeTitle = /[^\x00-\x7F]/.test(title) ? "Steal An Egg Alert" : title;
-        await axios.post(`https://ntfy.sh/${encodeURIComponent(NTFY_TOPIC)}`, message, {
-            headers: {
-                "Title": safeTitle,
-                "Priority": priority,
-                "Tags": "egg,rotating_light"
-            }
+        const text = `🚨 *${title}*\n\n${message}\n\n🔗 [เปิดหน้า SenZ V2 Stocks](${TARGET_URL})`;
+        await axios.post(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`, {
+            chat_id: TELEGRAM_CHAT_ID,
+            text: text,
+            parse_mode: "Markdown"
         });
-        console.log(`[NTFY Sent] ${safeTitle}: ${message}`);
+        console.log(`[Telegram Sent] ${title}: ${message}`);
         return { ok: true };
     } catch (err) {
-        console.error("[NTFY Error]", err.message);
-        return { ok: false, error: err.message };
+        const detail = err.response?.data?.description || err.message;
+        console.error("[Telegram Error]", detail);
+        return { ok: false, error: detail };
     }
 }
 
@@ -107,11 +110,9 @@ async function checkWebsite() {
 
         for (const [pet, isEnabled] of Object.entries(enabledPets)) {
             if (!isEnabled) continue;
-            // ตรวจหาชื่อสัตว์เลี้ยงที่เกิดใหม่ (เช็กคำว่า นาทีที่แล้ว / เมื่อสักครู่ / Just now)
             if (bodyText.includes(pet)) {
                 const lastSent = lastAlertMap.get(pet) || 0;
                 if (now - lastSent > COOLDOWN_MS) {
-                    // ในโหมดนี้จะแจ้งเตือนเฉพาะเมื่อเจอกิจกรรมหรือการอัปเดตสด
                     console.log(`[Detected] ${pet}`);
                     lastAlertMap.set(pet, now);
                 }
@@ -126,7 +127,11 @@ setInterval(checkWebsite, CHECK_INTERVAL_MS);
 
 // ==================== API Endpoints ====================
 app.get('/api/status', (req, res) => {
-    res.json({ pets: DEFAULT_PETS, enabledPets, topic: NTFY_TOPIC });
+    res.json({
+        pets: DEFAULT_PETS,
+        enabledPets,
+        telegramConfigured: Boolean(TELEGRAM_BOT_TOKEN && TELEGRAM_CHAT_ID)
+    });
 });
 
 app.post('/api/toggle', (req, res) => {
@@ -140,10 +145,9 @@ app.post('/api/toggle', (req, res) => {
 });
 
 app.post('/api/test', async (req, res) => {
-    const result = await sendNtfyAlert(
+    const result = await sendTelegramAlert(
         "Steal An Egg - Test Alert",
-        "เชื่อมต่อ iPhone 15 Pro Max สำเร็จ! พร้อมแจ้งเตือนสัตว์เลี้ยงเรียลไทม์",
-        "urgent"
+        "เชื่อมต่อ Telegram บน iPhone 15 Pro Max สำเร็จ! พร้อมแจ้งเตือนสัตว์เลี้ยงเรียลไทม์"
     );
     res.json(result);
 });
@@ -161,7 +165,7 @@ app.get('/', (req, res) => {
 <body class="bg-slate-900 text-slate-100 min-h-screen p-4 max-w-md mx-auto">
     <div class="text-center mb-5">
         <h1 class="text-2xl font-bold text-amber-400">🥚 Steal An Egg Alert</h1>
-        <p class="text-xs text-slate-400 mt-1">ห้องแจ้งเตือน ntfy: <span class="text-emerald-400 font-mono">${NTFY_TOPIC}</span></p>
+        <p class="text-xs text-slate-400 mt-1">แจ้งเตือนผ่าน Telegram: <span class="text-emerald-400 font-mono">${TELEGRAM_BOT_TOKEN && TELEGRAM_CHAT_ID ? "เชื่อมต่อแล้ว ✅" : "ยังไม่ตั้งค่า ❌"}</span></p>
     </div>
 
     <button id="testBtn" onclick="sendTest()" class="w-full py-3 mb-2 rounded-xl bg-red-500 active:bg-red-600 text-white font-bold shadow-lg transition">
@@ -231,7 +235,7 @@ app.get('/', (req, res) => {
                 const data = await res.json();
                 if (data.ok) {
                     status.className = 'text-xs text-center mb-4 min-h-[16px] text-emerald-400 font-bold';
-                    status.innerText = '✅ ส่งแจ้งเตือนสำเร็จ! ลองดูที่แอป ntfy บน iPhone ได้เลย';
+                    status.innerText = '✅ ส่งแจ้งเตือนเข้า Telegram สำเร็จ! ลองดูที่ iPhone ได้เลย';
                 } else {
                     status.className = 'text-xs text-center mb-4 min-h-[16px] text-rose-400 font-bold';
                     status.innerText = '❌ ส่งไม่สำเร็จ: ' + (data.error || 'Unknown error');
